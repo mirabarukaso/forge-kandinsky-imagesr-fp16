@@ -1,0 +1,7 @@
+# Kandinsky ImageSR (forge-kandinsky-imagesr-fp16)
+# Upstream ImageSR expects Diffusers >= 0.41.0. Forge Neo may ship an older
+# pin with backported Kandinsky transformer bits — prefer the Forge venv as-is
+# and only upgrade Diffusers if load fails.
+#
+# accelerate is typically already present in the Forge environment.
+accelerate>=0.31.0
