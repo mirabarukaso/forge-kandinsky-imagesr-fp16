@@ -16,7 +16,47 @@ If the WebUI is started with `--api-auth`, send HTTP Basic auth on these routes 
 }
 ```
 
-While ImageSR runs, poll `GET /sdapi/v1/progress` or `POST /internal/progress` as usual. The extension sets `state.sampling_steps` / `state.sampling_step` to tile counts and updates `textinfo` (for example `Kandinsky ImageSR: tile 12/40 (x2)`).
+### Progress polling (same as Forge generation)
+
+API upscale registers a Forge task and calls `state.begin` / `state.end` like `txt2imgapi`, so you can poll the normal endpoint. Upscale routes are **sync** (threadpool), so progress requests are not blocked by the running job:
+
+```http
+GET /sdapi/v1/progress
+```
+
+Optional query/body field depending on client: `skip_current_image=true`.
+
+Response fields used during ImageSR:
+
+| Field | Meaning |
+| --- | --- |
+| `progress` | 0–1 from tile `sampling_step / sampling_steps` |
+| `eta_relative` | ETA in seconds |
+| `textinfo` | e.g. `Kandinsky ImageSR: tile 12/40 (x2)` or load/unload status |
+| `state.sampling_step` / `state.sampling_steps` | tile counters |
+| `state.job` | current ImageSR phase |
+| `current_image` | latest stage preview (base64) when available |
+| `current_task` | active task id (also returned as `task_id` / `meta.task_id` on the upscale response) |
+
+You may pass `force_task_id` on `/upscale` (same idea as txt2img) so the client knows which task id to watch before the response returns.
+
+### Cancel (same as Forge)
+
+Use Forge’s existing interrupt endpoint — **do not** invent a separate ImageSR cancel URL:
+
+```http
+POST /sdapi/v1/interrupt
+```
+
+Body: `{}`. Response: `{}` (identical to a normal Forge generation interrupt).
+
+ImageSR watches `shared.state.interrupted` between tiles (same flag as txt2img/img2img). After interrupt, the in-flight `/kandinsky-imagesr/v1/upscale` request fails with HTTP **499** and detail `ImageSR interrupted`. VRAM cleanup (release ImageSR / reload SD when applicable) still runs in `finally`.
+
+`POST /sdapi/v1/skip` also stops ImageSR (treats `state.skipped` the same way).
+
+### VRAM (API direct = WebUI)
+
+API upscale uses the same path as the WebUI: optionally unload the SD checkpoint → load ImageSR → upscale → unload ImageSR → reload SD (Settings → **Unload SD checkpoint during ImageSR**, default on).
 
 ### `GET /kandinsky-imagesr/v1/status`
 
@@ -72,11 +112,21 @@ Body optional. Response: `{ "ok": true }`.
   "resize_method": "lanczos",
   "model_path": "F:\\Kandinsky-ImageSR",
   "dtype_mode": "fp16_cast",
-  "attention": "native"
+  "attention": "native",
+  "save": null,
+  "force_task_id": null
 }
 ```
 
 `model_path` / `dtype_mode` / `attention` are optional when a pipeline is already loaded (or Settings default path is set).
+
+**Disk save (API direct only):**
+
+- Settings → Kandinsky ImageSR → **Auto-save ImageSR API upscales** (default **on**).
+- Request field `save`: omit → follow Settings; `false` → do not write this request; `true` → force save.
+- Files go to `output/imagesr-upscale/YYYY-MM-DD/` (Forge date subdir). Filenames use Forge `samples_filename_pattern` with an incrementing placeholder seed (`1`, `2`, … for the WebUI process).
+- PNG `parameters` text: `Kandinsky ImageSR | scale=… | creativity=… | pass_mode=… | dtype=… | Size: WxH`.
+- Does **not** apply to img2img Script / Hires override paths.
 
 Response:
 
@@ -85,13 +135,18 @@ Response:
   "image": "<base64 png>",
   "width": 2176,
   "height": 1536,
+  "saved_path": "F:\\sd-webui-forge-neo\\output\\imagesr-upscale\\2026-12-14\\00001-1.png",
+  "task_id": "task(imagesr-XXXXXXX)",
   "meta": {
     "scale": 2.0,
     "creativity": 4,
     "pass_mode": "auto",
     "resize_method": "lanczos",
     "dtype_mode": "fp16_cast",
-    "model_path": "F:\\Kandinsky-ImageSR"
+    "model_path": "F:\\Kandinsky-ImageSR",
+    "saved": true,
+    "seed": 1,
+    "task_id": "task(imagesr-XXXXXXX)"
   }
 }
 ```

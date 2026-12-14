@@ -40,6 +40,7 @@ def prime_job_progress(plan: TileProgressPlan, *, label: str = "Kandinsky ImageS
     if not st.job_count or st.job_count < 1:
         st.job_count = 1
     st.job_no = 0
+    # Always overwrite — leftover sampling_step==sampling_steps from a prior job reads as 100%.
     st.sampling_steps = total
     st.sampling_step = 0
     st.textinfo = f"{label}: 0/{total} tiles"
@@ -97,18 +98,19 @@ def begin_stage(
     return callback
 
 
-def preview_image(image: Image.Image | None) -> None:
-    """Push a PIL preview into Forge live-preview channel when enabled."""
+def preview_image(image: Image.Image | None, *, force: bool = True) -> None:
+    """Push a PIL preview for UI live-preview and GET /sdapi/v1/progress current_image."""
     if image is None:
         return
     st = _state()
     if st is None:
         return
     try:
-        from modules.shared import opts
+        if not force:
+            from modules.shared import opts
 
-        if not getattr(opts, "live_previews_enable", False):
-            return
+            if not getattr(opts, "live_previews_enable", False):
+                return
         st.assign_current_image(image.convert("RGB"))
     except Exception:
         pass

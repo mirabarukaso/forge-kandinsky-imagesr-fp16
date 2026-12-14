@@ -122,3 +122,16 @@ def on_ui_settings() -> None:
             "Strongly recommended for speed and to avoid OOM."
         ),
     )
+    shared.opts.add_option(
+        "imagesr_api_save",
+        shared.OptionInfo(
+            True,
+            "Auto-save ImageSR API upscales",
+            section=section,
+        ).info(
+            "When using POST /kandinsky-imagesr/v1/upscale(‑batch), save under "
+            "output/imagesr-upscale/[date]/ with Forge filename patterns. "
+            "API body field save=false disables for that request only; omitted uses this setting. "
+            "Does not affect img2img Script or Hires override paths."
+        ),
+    )

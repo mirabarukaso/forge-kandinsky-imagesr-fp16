@@ -97,6 +97,12 @@ Gallery “upscale” (sparkle) with Direct mode uses the registered upscaler pa
 | `attention` | `native` default; flash*/auto need matching GPUs/packages |
 | compile_* | optional `torch.compile`; leave off unless batching many images |
 
+## API save (direct upscale only)
+
+`POST /kandinsky-imagesr/v1/upscale` and `upscale-batch` can write under `output/imagesr-upscale/[date]/`. **Settings → Kandinsky ImageSR → Auto-save ImageSR API upscales** defaults to on. Send `"save": false` on a request to skip saving that call; omit the field to follow Settings. Placeholder seeds increment per process. img2img Script / Hires override use Forge’s normal save paths instead.
+
+Cancel an in-flight API upscale with Forge’s normal **`POST /sdapi/v1/interrupt`** (same as generation Stop). Poll progress with **`GET /sdapi/v1/progress`** the same way as txt2img (tile steps, `textinfo`, optional preview). ImageSR also follows the same SD unload / reload VRAM path as the WebUI when that setting is on.
+
 ## API
 
 Full reference: [docs/api.md](docs/api.md).

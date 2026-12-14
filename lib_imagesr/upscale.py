@@ -131,6 +131,18 @@ def _check_interrupted() -> None:
         raise InterruptedError("ImageSR interrupted")
 
 
+def _wrap_progress(callback: Callable[[int, int], None] | None) -> Callable[[int, int], None]:
+    """Always poll interrupt between tiles (Forge Stop / POST /sdapi/v1/interrupt)."""
+
+    def wrapped(done: int, total: int) -> None:
+        _check_interrupted()
+        if callback is not None:
+            callback(done, total)
+        _check_interrupted()
+
+    return wrapped
+
+
 def _upscale_pil_impl(
     image: Image.Image,
     *,
@@ -163,13 +175,12 @@ def _upscale_pil_impl(
         _check_interrupted()
 
         if progress_callback is not None:
-            on_progress = progress_callback
+            inner = progress_callback
         elif plan is not None:
-            on_progress = begin_stage(plan, stage_index, factor)
+            inner = begin_stage(plan, stage_index, factor)
         else:
-
-            def on_progress(_done: int, _total: int) -> None:
-                _check_interrupted()
+            inner = None
+        on_progress = _wrap_progress(inner)
 
         chw = _pil_to_chw01(current)
         with torch.inference_mode():
@@ -267,7 +278,8 @@ def upscale_pil(
                 report_progress=report_progress,
             )
     finally:
-        # API path never calls state.end(); clear owned progress so later polls don't NPE.
+        # Standalone / script path (no outer state.begin): clear owned timer so later polls don't NPE.
+        # API path uses state.begin/end in api._run_with_forge_progress; this is then a no-op.
         if report_progress:
             finish_job_progress()
 
