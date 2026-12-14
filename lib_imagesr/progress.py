@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from PIL import Image
+
+_OWNER_ATTR = "_imagesr_progress_owner"
 
 
 def _state():
@@ -24,7 +27,12 @@ class TileProgressPlan:
 
 
 def prime_job_progress(plan: TileProgressPlan, *, label: str = "Kandinsky ImageSR") -> None:
-    """Initialize job_count / sampling_steps so /internal/progress advances during tiles."""
+    """Initialize job_count / sampling_steps so /sdapi/v1/progress advances during tiles.
+
+    Forge's progressapi does ``time.time() - state.time_start`` whenever ``job_count > 0``.
+    Standalone ImageSR API calls never go through ``state.begin()``, so ``time_start`` must
+    be filled here or the ASGI progress poll crashes with TypeError.
+    """
     st = _state()
     if st is None:
         return
@@ -36,6 +44,28 @@ def prime_job_progress(plan: TileProgressPlan, *, label: str = "Kandinsky ImageS
     st.sampling_step = 0
     st.textinfo = f"{label}: 0/{total} tiles"
     st.job = label
+    # Own the timer only when no outer Forge job already started one (API / standalone).
+    if getattr(st, "time_start", None) is None:
+        st.time_start = time.time()
+        setattr(st, _OWNER_ATTR, True)
+
+
+def finish_job_progress(*, label: str | None = None) -> None:
+    """Clear ImageSR-owned progress so later /progress polls take the job_count==0 path."""
+    st = _state()
+    if st is None:
+        return
+    if label is not None:
+        st.textinfo = label
+    if not getattr(st, _OWNER_ATTR, False):
+        return
+    st.job_count = 0
+    st.job_no = 0
+    st.sampling_step = 0
+    st.sampling_steps = 0
+    st.time_start = None
+    st.job = ""
+    setattr(st, _OWNER_ATTR, False)
 
 
 def begin_stage(
@@ -51,6 +81,9 @@ def begin_stage(
     if st is not None:
         st.textinfo = f"{label}: x{factor} pass ({stage_index + 1}/{len(plan.stage_factors)})"
         st.job = st.textinfo
+        if getattr(st, "time_start", None) is None:
+            st.time_start = time.time()
+            setattr(st, _OWNER_ATTR, True)
 
     def callback(done: int, _stage_total: int) -> None:
         st = _state()
@@ -87,3 +120,8 @@ def set_status(message: str) -> None:
         return
     st.textinfo = message
     st.job = message
+    # Early status updates (load/unload) can run while a frontend already polls progress.
+    # Ensure ETA math never sees job_count>0 with time_start=None.
+    if (st.job_count or 0) > 0 and getattr(st, "time_start", None) is None:
+        st.time_start = time.time()
+        setattr(st, _OWNER_ATTR, True)

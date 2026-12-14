@@ -14,6 +14,7 @@ from lib_imagesr import PASS_MODES, RESIZE_METHODS
 from lib_imagesr.progress import (
     TileProgressPlan,
     begin_stage,
+    finish_job_progress,
     preview_image,
     prime_job_progress,
     set_status,
@@ -245,25 +246,30 @@ def upscale_pil(
     resize_method = resize_method or session.resize_method
     do_vram = should_unload_sd() if manage_vram is None else bool(manage_vram)
 
-    with imagesr_vram_scope(unload_sd=do_vram):
-        if report_progress:
-            set_status("Kandinsky ImageSR: loading model…")
-        loaded = loaded or get_loaded() or ensure_loaded_from_session()
-        if report_progress:
-            set_status("Kandinsky ImageSR: upscaling…")
+    try:
+        with imagesr_vram_scope(unload_sd=do_vram):
+            if report_progress:
+                set_status("Kandinsky ImageSR: loading model…")
+            loaded = loaded or get_loaded() or ensure_loaded_from_session()
+            if report_progress:
+                set_status("Kandinsky ImageSR: upscaling…")
 
-        return _upscale_pil_impl(
-            image,
-            scale=scale,
-            target_width=target_width,
-            target_height=target_height,
-            pass_mode=pass_mode,
-            creativity=creativity,
-            resize_method=resize_method,
-            loaded=loaded,
-            progress_callback=progress_callback,
-            report_progress=report_progress,
-        )
+            return _upscale_pil_impl(
+                image,
+                scale=scale,
+                target_width=target_width,
+                target_height=target_height,
+                pass_mode=pass_mode,
+                creativity=creativity,
+                resize_method=resize_method,
+                loaded=loaded,
+                progress_callback=progress_callback,
+                report_progress=report_progress,
+            )
+    finally:
+        # API path never calls state.end(); clear owned progress so later polls don't NPE.
+        if report_progress:
+            finish_job_progress()
 
 
 def target_size_from_hr(
